@@ -25,6 +25,12 @@ TODO.md
 #tinytuya
 tinytuya/
 
+# TinyTuya wizard output (contains keys)
+devices.json
+tinytuya.json
+tuya-raw.json
+snapshot.json
+
 # Logs
 logs/*.log
 
