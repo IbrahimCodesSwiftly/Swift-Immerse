@@ -4,11 +4,12 @@ from src.modes import process
 from src.backend import start, process_frame, stop
 from src.instance_lock import SingleInstance
 import time
-import os  #temp ram check
-import psutil  #temp ram check
+import os   
+import psutil   
+from src.logger import logger
 
-_process = psutil.Process(os.getpid())     #temp ram check
-_last_memory_check = time.perf_counter()  #temp ram check
+_process = psutil.Process(os.getpid())
+_last_memory_check = time.perf_counter()
 
 
 instance = SingleInstance()
@@ -16,8 +17,6 @@ instance = SingleInstance()
 if not instance.acquire():
     print("Swift Immerse is already running.")
     raise SystemExit(1)
-
-# existing Swift Immerse startup...
 
 
 fps = config["capture"]["fps"]
@@ -35,10 +34,10 @@ try:
 
         process_frame(color)
 
-        # if time.perf_counter() - _last_memory_check >= 5:   #temp ram check
-        #     memory_mb = _process.memory_info().rss / (1024 * 1024)  #temp ram check
-        #     print(f"SI RAM: {memory_mb:.1f} MB")    #temp ram check
-        #     _last_memory_check = time.perf_counter()    #temp ram check
+        if time.perf_counter() - _last_memory_check >= 300:
+             memory_mb = _process.memory_info().rss / (1024 * 1024)
+             logger.debug(f"Memory: {memory_mb:.1f} MB")
+             _last_memory_check = time.perf_counter()
 
         time.sleep(frame_interval)
 
