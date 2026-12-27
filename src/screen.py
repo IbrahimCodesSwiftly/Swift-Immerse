@@ -1,9 +1,9 @@
+import threading
 import cv2
 import numpy as np
 import mss
 
-_sct = mss.mss()
-_monitor = _sct.monitors[1]
+_local = threading.local()
 
 _CAPTURE_WIDTH = 640
 _CAPTURE_HEIGHT = 360
@@ -12,7 +12,10 @@ _CAPTURE_HEIGHT = 360
 def capture_screen():
     '''Capture and downscale the primary screen.'''
 
-    screenshot = _sct.grab(_monitor)
+    if not hasattr(_local, "sct"):
+        _local.sct = mss.mss()
+
+    screenshot = _local.sct.grab(_local.sct.monitors[1])
 
     frame = np.asarray(screenshot)
 

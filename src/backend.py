@@ -1,3 +1,4 @@
+import threading
 import time
 from src.colors import bgr_to_hsv, has_significant_color_change, is_white, is_black
 from src.bulb import set_power, reconnect
@@ -14,11 +15,11 @@ WHITE_BRIGHTNESS_STEP = 50  # out of 1000
 CONNECT_TIMEOUT = 300  # seconds
 CONNECT_RETRY_DELAY = 5  # seconds
 
-def _connect():
-    '''Keep trying to power on the bulb until it responds or time runs out.'''
+def _connect(stop_event):
+    '''Try to power on the bulb until success, timeout or cancellation.'''
     deadline = time.monotonic() + CONNECT_TIMEOUT
 
-    while True:
+    while not stop_event.is_set():
         try:
             if set_power(True):
                 return True
@@ -29,27 +30,34 @@ def _connect():
             return False
 
         print(f"Bulb not reachable, retrying in {CONNECT_RETRY_DELAY}s...")
-        time.sleep(CONNECT_RETRY_DELAY)
+        if stop_event.wait(CONNECT_RETRY_DELAY):
+            return False
 
         try:
-            reconnect()  # fresh connection for the next attempt
+            reconnect()
         except Exception:
             pass  # reconnect() already logs the error
 
-def start():
-    '''Start the Swift Immerse program.'''
+    return False
+
+def start(stop_event=None):
+    '''Connect and start the worker. Returns False if cancelled.'''
 
     global target_color, output_color, current_mode
 
     target_color = None
     output_color = None
     current_mode = None
+    stop_event = stop_event or threading.Event()
 
     print("Starting Swift Immerse...")
-    if not _connect():
+    if not _connect(stop_event):
+        if stop_event.is_set():
+            return False
         raise RuntimeError(f"Could not connect to bulb after {CONNECT_TIMEOUT} seconds.")
 
     start_worker()
+    return True
 
 def process_frame(average_color):
     '''Process a single frame of the screen capture.'''
