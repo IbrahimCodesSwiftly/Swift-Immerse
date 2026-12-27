@@ -1,15 +1,11 @@
 {
     "tuya": {
-        "ACCESS_ID": "",
-        "ACCESS_SECRET": "",
         "DEVICE_ID": "",
-        "ENDPOINT": "https://openapi.tuyain.com",
         "IP": "",
         "LOCAL_KEY": ""
     },
 
-    "bulb_mode": "local",
-    "mode": "full_screen",
+    "mode": "ambient_edge",
 
     "capture": {
         "fps": 20
