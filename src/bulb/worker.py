@@ -16,6 +16,8 @@ _last_sent_state = None
 _retry_state = None
 _retry_after = 0.0
 _RETRY_DELAY = 0.5
+_RECOVERY_RETRY_INITIAL_DELAY = 1.0
+_RECOVERY_RETRY_MAX_DELAY = 10.0
 
 _lock = threading.Lock()
 _bulb_io_lock = threading.Lock()
@@ -31,6 +33,7 @@ _recovery_running = False
 _recovering = False
 
 _recovery_event = threading.Event()
+_stop_event = threading.Event()
 
 
 def start():
@@ -43,6 +46,7 @@ def start():
     if _running:
         return
 
+    _stop_event.clear()
     _recovering = False
     _recovery_event.clear()
 
@@ -94,6 +98,7 @@ def stop():
     _running = False
     _watchdog_running = False
     _recovery_running = False
+    _stop_event.set()
 
     if _thread is not None:
         _thread.join()
@@ -242,7 +247,7 @@ def _send_state(state):
     mode, value = state
 
     if mode == "color":
-        set_color(*value)
+        set_color(*value, wait_for_reply=True)
 
     elif mode == "white":
         set_white(value)
@@ -268,43 +273,51 @@ def _recovery_worker():
         logger.info("Recovery: output paused")
 
         recovery_start = time.perf_counter()
+        retry_delay = _RECOVERY_RETRY_INITIAL_DELAY
 
-        try:
+        while _recovery_running:
+            try:
+                logger.info("Recovery: creating fresh connection")
 
-            logger.info("Recovery: creating fresh connection")
+                with _bulb_io_lock:
+                    reconnect()
 
-            with _bulb_io_lock:
-                reconnect()
+                    logger.info("Recovery: fresh connection ready")
 
-                logger.info("Recovery: fresh connection ready")
+                    with _lock:
+                        latest_state = _latest_state
 
-                with _lock:
-                    latest_state = _latest_state
+                    logger.debug(f"Recovery: latest state = {latest_state}")
 
-                logger.debug(f"Recovery: latest state = {latest_state}")
+                    if latest_state is not None:
+                        logger.info("Recovery: restoring latest state")
 
-                if latest_state is not None:
-                    logger.info("Recovery: restoring latest state")
+                        _send_state(latest_state)
 
-                    _send_state(latest_state)
+                        _last_sent_state = latest_state
 
-                    _last_sent_state = latest_state
+                        logger.info("Recovery: latest state restored")
 
-                    logger.info("Recovery: latest state restored")
+                break
 
-        except Exception as e:
-            recovery_time = time.perf_counter() - recovery_start
+            except Exception as e:
+                recovery_time = time.perf_counter() - recovery_start
 
-            logger.error(
-                f"Recovery failed after {recovery_time:.3f}s: {e}"
-            )
+                logger.error(
+                    f"Recovery attempt failed after {recovery_time:.3f}s: {e}; "
+                    f"retrying in {retry_delay:.1f}s"
+                )
 
-        finally:
-            recovery_time = time.perf_counter() - recovery_start
+                # Keep output paused while offline; bounded backoff avoids a
+                # rapid reconnect loop and resumes when the bulb returns.
+                _stop_event.wait(timeout=retry_delay)
+                retry_delay = min(
+                    retry_delay * 2,
+                    _RECOVERY_RETRY_MAX_DELAY,
+                )
 
-            logger.info(
-                f"Recovery finished in {recovery_time:.3f}s"
-            )
+        recovery_time = time.perf_counter() - recovery_start
+        logger.info(f"Recovery finished in {recovery_time:.3f}s")
 
-            _recovering = False
-            logger.info("Recovery: output resumed")
+        _recovering = False
+        logger.info("Recovery: output resumed")

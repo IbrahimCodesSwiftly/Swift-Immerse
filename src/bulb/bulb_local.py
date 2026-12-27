@@ -29,6 +29,7 @@ def reconnect():
 
     reconnect_start = time.perf_counter()
     logger.info("Reconnect: starting")
+    new_bulb = None
 
     try:
         if bulb is not None and bulb.socket:
@@ -70,6 +71,14 @@ def reconnect():
     except Exception as e:
         reconnect_time = time.perf_counter() - reconnect_start
 
+        # Failed discovery attempts must not leak persistent sockets during
+        # repeated recovery retries.
+        try:
+            if new_bulb is not None:
+                new_bulb.close()
+        except Exception as close_error:
+            logger.debug(f"Reconnect: failed connection close error: {close_error}")
+
         logger.error(
             f"Reconnect failed after {reconnect_time:.3f}s: {e}"
         )
@@ -86,7 +95,7 @@ def set_power(is_on: bool):
     return "Err" not in response
 
 
-def set_color(h: int, s: int, v: int):
+def set_color(h: int, s: int, v: int, *, wait_for_reply: bool = False):
     '''Set the color of the device.'''
 
     h = max(0, min(h, 360)) / 360 #hue must be between 0 and 360, 0 is red, 120 is green, 240 is blue
@@ -101,9 +110,9 @@ def set_color(h: int, s: int, v: int):
     )
 
     try:
-        # Color changes arrive continuously; do not wait for a reply on every
-        # frame. TinyTuya still returns immediate send errors in nowait mode.
-        response = bulb.set_hsv(h, s, v, nowait=True)
+        # Keep normal screen updates responsive. Recovery can request an
+        # acknowledged send before output resumes.
+        response = bulb.set_hsv(h, s, v, nowait=not wait_for_reply)
 
         if response is not None and "Err" in response:
             raise RuntimeError(f"TinyTuya rejected COLOR command: {response}")
@@ -120,9 +129,8 @@ def set_color(h: int, s: int, v: int):
     else:
         elapsed = time.perf_counter() - command_start
 
-        logger.debug(
-            f"COLOR command completed: latency={elapsed:.3f}s"
-        )
+        action = "acknowledged" if wait_for_reply else "dispatched"
+        logger.debug(f"COLOR command {action}: latency={elapsed:.3f}s")
 
         if elapsed >= 0.5:
             logger.warning(
