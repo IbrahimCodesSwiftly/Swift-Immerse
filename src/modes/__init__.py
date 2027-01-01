@@ -1,16 +1,12 @@
 from config.config import config
+from .full_screen import process as full_screen
+from .ambient_edge import process as ambient_edge
 
-mode = config["mode"].lower()
+MODES = {
+    "full_screen": full_screen,
+    "ambient_edge": ambient_edge,
+}
 
-if mode == "full_screen":
-    print("Using Full Screen Mode")
-    from .full_screen import *
-
-elif mode == "ambient_edge":
-    print("Using Ambient Edge Mode")
-    from .ambient_edge import *
-
-else:
-    raise ValueError(
-        f"Unknown mode: {mode}. Please set 'mode' in config.json to either 'full_screen' or 'ambient_edge'."
-    )
+def process(frame):
+    '''Run whichever mode is currently selected.'''
+    return MODES[config["mode"].lower()](frame)
