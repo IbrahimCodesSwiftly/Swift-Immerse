@@ -1,26 +1,26 @@
 import sys
+import ctypes
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QMainWindow
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from src.engine import Engine
 from src.instance_lock import SingleInstance
+from src.gui.main_window_ui import Ui_MainWindow
 
 
-class Window(QWidget):
+class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.engine = Engine()
+        self.ui = Ui_MainWindow()
+        self.ui.setupUi(self)
         self.setWindowTitle("Swift Immerse")
-        self.resize(300, 140)
+        self.engine = Engine()
 
-        self.status = QLabel("Stopped")
-        self.start_button = QPushButton("Start")
-        self.stop_button = QPushButton("Stop")
+        self.status = self.ui.statusLabel
+        self.start_button = self.ui.startButton
+        self.stop_button = self.ui.stopButton
         self.start_button.clicked.connect(self.engine.start)
-        self.stop_button.clicked.connect(self.engine.stop)
-
-        layout = QVBoxLayout(self)
-        for widget in (self.status, self.start_button, self.stop_button):
-            layout.addWidget(widget)
+        self.stop_button.clicked.connect(self.engine.request_stop)
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
@@ -30,7 +30,10 @@ class Window(QWidget):
     def refresh(self):
         running = self.engine.is_running()
         if running:
-            self.status.setText("Running")
+            if self.engine.connected:
+                self.status.setText("Running...")
+            else:
+                self.status.setText("Connecting...")
         elif self.engine.error:
             self.status.setText(f"Error: {self.engine.error}")
         else:
@@ -42,14 +45,27 @@ class Window(QWidget):
         self.engine.stop()
         event.accept()
 
+app = QApplication(sys.argv)
 
 instance = SingleInstance()
 if not instance.acquire():
-    print("Swift Immerse is already running.")
-    raise SystemExit(1)
+    ctypes.windll.user32.AllowSetForegroundWindow(-1)
+    socket = QLocalSocket()
+    socket.connectToServer("SwiftImmerse")  # knock on the first copy's door
+    socket.waitForConnected(1000)
+    raise SystemExit(0)
 
-app = QApplication(sys.argv)
 window = Window()
+
+def show_window():
+    server.nextPendingConnection()
+    window.showNormal()      # restore if minimized
+    window.raise_()          # bring to the front
+    window.activateWindow()  # give it focus
+
+server = QLocalServer()
+server.newConnection.connect(show_window)
+server.listen("SwiftImmerse")
 window.show()
 try:
     code = app.exec()

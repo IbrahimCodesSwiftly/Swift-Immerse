@@ -16,12 +16,14 @@ class Engine:
         self._stop_event = threading.Event()
         self._thread = None
         self.error = None
+        self.connected = False
 
     def start(self):
         if self.is_running():
             return
         self._stop_event.clear()
         self.error = None
+        self.connected = False
         self._thread = threading.Thread(target=self._run)
         self._thread.start()
 
@@ -29,6 +31,10 @@ class Engine:
         self._stop_event.set()
         if self._thread is not None:
             self._thread.join()
+
+    def request_stop(self):
+        '''Ask the engine to stop without waiting for it.'''
+        self._stop_event.set()
 
     def is_running(self):
         return self._thread is not None and self._thread.is_alive()
@@ -41,7 +47,8 @@ class Engine:
         try:
             if not start(self._stop_event):
                 return
-
+            self.connected = True
+            
             while not self._stop_event.is_set():
                 process_frame(process(capture_screen()))
 
